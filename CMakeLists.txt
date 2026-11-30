@@ -16,21 +16,21 @@ find_package(vectornav_msgs REQUIRED)
 
 add_executable(controller 
     src/controller.cpp 
-    src/putm_sim_gen/acados_solver_tv_nmpc.c 
-    src/putm_sim_gen/tv_nmpc_model/tv_nmpc_expl_ode_fun.c 
-    src/putm_sim_gen/tv_nmpc_model/tv_nmpc_expl_vde_forw.c 
-    src/putm_sim_gen/tv_nmpc_model/tv_nmpc_expl_vde_adj.c 
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_0_fun.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_0_fun_jac.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_0_fun_jac_hess.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_fun.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_fun_jac.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_fun_jac_hess.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_e_fun.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_e_fun_jac.c
-    src/putm_sim_gen/tv_nmpc_cost/tv_nmpc_cost_ext_cost_e_fun_jac_hess.c
-    src/putm_sim_gen/tv_nmpc_constraints/tv_nmpc_constr_h_fun.c
-    src/putm_sim_gen/tv_nmpc_constraints/tv_nmpc_constr_h_fun_jac_uxt_zt.c
+    src/putm_sim_gen/acados_solver_tv_nmpc2.c 
+    src/putm_sim_gen/tv_nmpc2_model/tv_nmpc2_expl_ode_fun.c 
+    src/putm_sim_gen/tv_nmpc2_model/tv_nmpc2_expl_vde_forw.c 
+    src/putm_sim_gen/tv_nmpc2_model/tv_nmpc2_expl_vde_adj.c 
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_0_fun.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_0_fun_jac.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_0_fun_jac_hess.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_fun.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_fun_jac.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_fun_jac_hess.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_e_fun.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_e_fun_jac.c
+    src/putm_sim_gen/tv_nmpc2_cost/tv_nmpc2_cost_ext_cost_e_fun_jac_hess.c
+    src/putm_sim_gen/tv_nmpc2_constraints/tv_nmpc2_constr_h_fun.c
+    src/putm_sim_gen/tv_nmpc2_constraints/tv_nmpc2_constr_h_fun_jac_uxt_zt.c
 )
 target_include_directories(
   controller

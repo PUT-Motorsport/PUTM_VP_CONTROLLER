@@ -27,7 +27,7 @@ constexpr double AY_START = 2.0;
 constexpr double AY_END   = 7.0;
 
 extern "C" {
-#include "acados_solver_tv_nmpc.h"
+#include "acados_solver_tv_nmpc2.h"
 #include "acados_c/ocp_nlp_interface.h"
 }
 
@@ -123,16 +123,16 @@ class Controller : public rclcpp::Node {
   static constexpr double BLEND_DURATION_S = 1.0;
 
   // Wskaźniki i bufory ACADOS
-  tv_nmpc_solver_capsule *acados_capsule;
+  tv_nmpc2_solver_capsule *acados_capsule;
   ocp_nlp_config *nlp_config;
   ocp_nlp_dims *nlp_dims;
   ocp_nlp_in *nlp_in;
   ocp_nlp_out *nlp_out;
 
-  double lbx0[TV_NMPC_NBX0];
-  double ubx0[TV_NMPC_NBX0];
-  double p_val[TV_NMPC_NP];
-  double x_k1[TV_NMPC_NX];
+  double lbx0[TV_NMPC2_NBX0];
+  double ubx0[TV_NMPC2_NBX0];
+  double p_val[TV_NMPC2_NP];
+  double x_k1[TV_NMPC2_NX];
 
   const double dt = 0.01;
 
@@ -202,16 +202,16 @@ Controller::Controller()
       {
       load_parameters();
 
-      acados_capsule = tv_nmpc_acados_create_capsule();
-      int status = tv_nmpc_acados_create(acados_capsule);
+      acados_capsule = tv_nmpc2_acados_create_capsule();
+      int status = tv_nmpc2_acados_create(acados_capsule);
       if (status) {
         RCLCPP_FATAL(this->get_logger(), "Acados solver init failed with status: %d", status);
       }
 
-      nlp_config = tv_nmpc_acados_get_nlp_config(acados_capsule);
-      nlp_dims   = tv_nmpc_acados_get_nlp_dims(acados_capsule);
-      nlp_in     = tv_nmpc_acados_get_nlp_in(acados_capsule);
-      nlp_out    = tv_nmpc_acados_get_nlp_out(acados_capsule);
+      nlp_config = tv_nmpc2_acados_get_nlp_config(acados_capsule);
+      nlp_dims   = tv_nmpc2_acados_get_nlp_dims(acados_capsule);
+      nlp_in     = tv_nmpc2_acados_get_nlp_in(acados_capsule);
+      nlp_out    = tv_nmpc2_acados_get_nlp_out(acados_capsule);
 
       for (int i = 0; i < 4; i++) {
         tau_final[i] = 0.0;
@@ -225,8 +225,8 @@ Controller::Controller()
       }
 
 Controller::~Controller() {
-  tv_nmpc_acados_free(acados_capsule);
-  tv_nmpc_acados_free_capsule(acados_capsule);
+  tv_nmpc2_acados_free(acados_capsule);
+  tv_nmpc2_acados_free_capsule(acados_capsule);
 }
 
 void Controller::load_parameters()
@@ -520,44 +520,41 @@ void Controller::control_loop() {
     p_val[6] = fz_rr;
     p_val[7] = t_ref;
 
-    for (int i = 0; i <= TV_NMPC_N; i++) {
-      tv_nmpc_acados_update_params(acados_capsule, i, p_val, 8);
+    for (int i = 0; i <= TV_NMPC2_N; i++) {
+      tv_nmpc2_acados_update_params(acados_capsule, i, p_val, TV_NMPC2_NP);
     }
 
     // Przygotowanie bufora stanu x0
-    lbx0[0] = vx_est; ubx0[0] = vx_est;
-    lbx0[1] = vy_est; ubx0[1] = vy_est;
+    const double vx0 = std::max(vx_est, 0.1);
+    lbx0[0] = vx0;      ubx0[0] = vx0;
+    lbx0[1] = vy_est;   ubx0[1] = vy_est;
     lbx0[2] = yaw_rate; ubx0[2] = yaw_rate;
-    lbx0[3] = w_fl; ubx0[3] = w_fl;
-    lbx0[4] = w_fr; ubx0[4] = w_fr;
-    lbx0[5] = w_rl; ubx0[5] = w_rl;
-    lbx0[6] = w_rr; ubx0[6] = w_rr;
-    
+
     // Feedback stanów wewnętrznych
-    lbx0[7] = tau_final[0]; ubx0[7] = tau_final[0];
-    lbx0[8] = tau_final[1]; ubx0[8] = tau_final[1];
-    lbx0[9] = tau_final[2]; ubx0[9] = tau_final[2];
-    lbx0[10]= tau_final[3]; ubx0[10]= tau_final[3];
+    lbx0[3] = tau_final[0]; ubx0[3] = tau_final[0];
+    lbx0[4] = tau_final[1]; ubx0[4] = tau_final[1];
+    lbx0[5] = tau_final[2]; ubx0[5] = tau_final[2];
+    lbx0[6] = tau_final[3]; ubx0[6] = tau_final[3];
 
     ocp_nlp_constraints_model_set(nlp_config, nlp_dims, nlp_in, nlp_out, 0, "lbx", lbx0);
     ocp_nlp_constraints_model_set(nlp_config, nlp_dims, nlp_in, nlp_out, 0, "ubx", ubx0);
 
     // COLD START 
     if (!is_initialized) {
-      double x_init[TV_NMPC_NX] = {vx_est, vy_est, yaw_rate, w_fl, w_fr, w_rl, w_rr, 
-                                   tau_final[0], tau_final[1], tau_final[2], tau_final[3]};
-      double u_init[TV_NMPC_NU] = {0.0, 0.0, 0.0, 0.0};
+      double x_init[TV_NMPC2_NX] = {vx0, vy_est, yaw_rate,
+                                    tau_final[0], tau_final[1], tau_final[2], tau_final[3]};
+      double u_init[TV_NMPC2_NU] = {0.0, 0.0, 0.0, 0.0};
 
-      for (int i = 0; i < TV_NMPC_N; i++) {
+      for (int i = 0; i < TV_NMPC2_N; i++) {
         ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, i, "x", x_init);
         ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, i, "u", u_init);
       }
-      ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, TV_NMPC_N, "x", x_init);
+      ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, TV_NMPC2_N, "x", x_init);
       is_initialized = true;
     }
 
     // SOLVE
-    int status = tv_nmpc_acados_solve(acados_capsule);
+    int status = tv_nmpc2_acados_solve(acados_capsule);
     
     auto end_time = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double, std::milli> elapsed_ms = end_time - start_time;
@@ -574,10 +571,20 @@ void Controller::control_loop() {
 
       // Pobranie zoptymalizowanych momentów
       ocp_nlp_out_get(nlp_config, nlp_dims, nlp_out, 1, "x", x_k1);
-      prev_tau_nmpc[0] = x_k1[7]; 
-      prev_tau_nmpc[1] = x_k1[8]; 
-      prev_tau_nmpc[2] = x_k1[9]; 
-      prev_tau_nmpc[3] = x_k1[10];
+      prev_tau_nmpc[0] = x_k1[3];
+      prev_tau_nmpc[1] = x_k1[4];
+      prev_tau_nmpc[2] = x_k1[5];
+      prev_tau_nmpc[3] = x_k1[6];
+
+      double xs[TV_NMPC2_NX], us[TV_NMPC2_NU];
+      for (int i = 0; i < TV_NMPC2_N - 1; i++) {
+        ocp_nlp_out_get(nlp_config, nlp_dims, nlp_out, i + 1, "x", xs);
+        ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, i, "x", xs);
+        ocp_nlp_out_get(nlp_config, nlp_dims, nlp_out, i + 1, "u", us);
+        ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, i, "u", us);
+      }
+      ocp_nlp_out_get(nlp_config, nlp_dims, nlp_out, TV_NMPC2_N, "x", xs);
+      ocp_nlp_out_set(nlp_config, nlp_dims, nlp_out, nlp_in, TV_NMPC2_N - 1, "x", xs);
 
       putm::TcInput tc_input{};
       tc_input.wheel_rad_s = {w_fl, w_fr, w_rl, w_rr};
