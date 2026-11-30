@@ -7,6 +7,7 @@
 #include "putm_vcl_interfaces/msg/yaw_ref.hpp"
 #include "geometry_msgs/msg/vector3_stamped.hpp"
 #include <Eigen/Dense>
+#include <memory>
 #include "putm_controller/traction_control.hpp"
 
 // #include "putm_vcl_interfaces/msg/xsens_acceleration.hpp"
@@ -81,9 +82,7 @@ class Controller : public rclcpp::Node {
   double min_torque_ = -3.0;
 
   bool enable_tc_ = true;
-  double tc_slip_ratio_limit_ = 1.08;
-  double tc_torque_reduction_gain_ = 80.0;
-  putm::TractionControl traction_control_;
+  std::unique_ptr<putm::TractionControl> traction_control_;
 
   double ku_ = 1.0 / 120.0;
 
@@ -138,11 +137,8 @@ class Controller : public rclcpp::Node {
   const double dt = 0.01;
 
   // TC
-  double tau_final[4];
+  putm::Wheels tau_final;
   double prev_tau_nmpc[4];
-
-  // Parametry TC
-  const double R_e = 0.193;
 
   // EKF
   Eigen::Vector2d ekf_x;
@@ -251,33 +247,26 @@ void Controller::load_parameters()
         "enable_tc", true
     );
 
-    tc_slip_ratio_limit_ = this->declare_parameter<double>(
-        "tc_slip_ratio_limit", 1.08
-    );
-
-    tc_torque_reduction_gain_ = this->declare_parameter<double>(
-        "tc_torque_reduction_gain", 80.0
-    );
-
-    auto &tc = traction_control_.config;
-    tc.algorithm = declare_parameter<std::string>("tc_algorithm", "legacy");
-    tc.ratio = tc_slip_ratio_limit_;
-    tc.legacy_gain = tc_torque_reduction_gain_;
-    tc.radius = declare_parameter<double>("tc_radius", tc.radius);
-    tc.min_speed = declare_parameter<double>("tc_min_speed", tc.min_speed);
-    tc.kp = declare_parameter<double>("tc_pid_kp", tc.kp);
-    tc.ki = declare_parameter<double>("tc_pid_ki", tc.ki);
-    tc.kd = declare_parameter<double>("tc_pid_kd", tc.kd);
-    tc.derivative_tau = declare_parameter<double>("tc_derivative_tau", tc.derivative_tau);
-    tc.inertia = declare_parameter<double>("tc_wheel_inertia", tc.inertia);
+    putm::TcConfig tc;
+    const auto algorithm = declare_parameter<std::string>("tc_algorithm", "legacy");
+    tc.slip.ratio = declare_parameter<double>("tc_slip_ratio_limit", tc.slip.ratio);
+    tc.legacy_gain = declare_parameter<double>("tc_torque_reduction_gain", tc.legacy_gain);
+    tc.slip.radius = declare_parameter<double>("tc_radius", tc.slip.radius);
+    tc.slip.min_speed = declare_parameter<double>("tc_min_speed", tc.slip.min_speed);
+    tc.pid.kp = declare_parameter<double>("tc_pid_kp", tc.pid.kp);
+    tc.pid.ki = declare_parameter<double>("tc_pid_ki", tc.pid.ki);
+    tc.pid.kd = declare_parameter<double>("tc_pid_kd", tc.pid.kd);
+    tc.pid.derivative_tau = declare_parameter<double>("tc_derivative_tau", tc.pid.derivative_tau);
+    tc.smc.inertia = declare_parameter<double>("tc_wheel_inertia", tc.smc.inertia);
     // The configured scale is Nm at the wheel per percent of nominal motor torque.
-    // TC now receives wheel Nm, so normalize the scale against that conversion.
-    tc.wheel_nm_per_unit = declare_parameter<double>("tc_wheel_nm_per_unit", tc.wheel_nm_per_unit) /
-                          (NOMINAL_TORQUE * DRIVE_RATIO / 100.0);
-    tc.smc_gain = declare_parameter<double>("tc_smc_gain", tc.smc_gain);
-    tc.smc_boundary = declare_parameter<double>("tc_smc_boundary", tc.smc_boundary);
-    tc.observer_tau = declare_parameter<double>("tc_observer_tau", tc.observer_tau);
-    tc.validate();
+    // TC receives wheel Nm, so normalize the scale against that conversion.
+    tc.smc.wheel_nm_per_unit =
+        declare_parameter<double>("tc_wheel_nm_per_unit", tc.smc.wheel_nm_per_unit) /
+        (NOMINAL_TORQUE * DRIVE_RATIO / 100.0);
+    tc.smc.gain = declare_parameter<double>("tc_smc_gain", tc.smc.gain);
+    tc.smc.boundary = declare_parameter<double>("tc_smc_boundary", tc.smc.boundary);
+    tc.smc.observer_tau = declare_parameter<double>("tc_observer_tau", tc.smc.observer_tau);
+    traction_control_ = putm::make_traction_control(algorithm, tc);
 
     ku_ = this->declare_parameter<double>(
         "ku", 1.0 / 120.0
@@ -297,16 +286,6 @@ void Controller::load_parameters()
         min_torque_ > 0.0 ||
         min_torque_ < -NOMINAL_TORQUE) {
         throw std::runtime_error("Invalid min_torque");
-    }
-
-    if (!std::isfinite(tc_slip_ratio_limit_) ||
-        tc_slip_ratio_limit_ < 1.0) {
-        throw std::runtime_error("Invalid tc_slip_ratio_limit");
-    }
-
-    if (!std::isfinite(tc_torque_reduction_gain_) ||
-        tc_torque_reduction_gain_ < 0.0) {
-        throw std::runtime_error("Invalid tc_torque_reduction_gain");
     }
 
     if (!std::isfinite(ku_) || ku_ <= 0.0) {
@@ -336,8 +315,8 @@ void Controller::load_parameters()
         this->get_logger(),
         "TC: %s | Slip ratio limit: %.3f | Reduction gain: %.2f",
         enable_tc_ ? "ENABLED" : "DISABLED",
-        tc_slip_ratio_limit_,
-        tc_torque_reduction_gain_
+        tc.slip.ratio,
+        tc.legacy_gain
     );
 
     RCLCPP_INFO(
@@ -490,7 +469,7 @@ void Controller::control_loop() {
   }
 
   bool solver_active = (control_mode != ControlMode::MANUAL);
-  if (!solver_active) traction_control_.reset();
+  if (!solver_active) traction_control_->reset();
   bool tc_on = false;
 
   // Low speed mode z manualnym sterowaniem momentem
@@ -589,7 +568,7 @@ void Controller::control_loop() {
     if (status != 0) {
     RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 500, "NMPC Fail. Przytrzymanie momentu.");
     is_initialized = false;
-    traction_control_.reset();
+    traction_control_->reset();
     }
     else {
 
@@ -600,40 +579,30 @@ void Controller::control_loop() {
       prev_tau_nmpc[2] = x_k1[9]; 
       prev_tau_nmpc[3] = x_k1[10];
 
-      // TC
-      double w_actual[4] = {w_fl, w_fr, w_rl, w_rr};
-      
-      for (int i = 0; i < 4; i++) {
-          const double requested = std::clamp(
-              (1.0 - blend_alpha) * manual_torque + blend_alpha * prev_tau_nmpc[i],
-              min_wheel_torque, max_wheel_torque);
+      putm::TcInput tc_input{};
+      tc_input.wheel_rad_s = {w_fl, w_fr, w_rl, w_rr};
+      tc_input.vx_m_s = vx_est;
+      tc_input.ax_m_s2 = ax;
+      tc_input.max_wheel_torque_nm = max_wheel_torque;
+      tc_input.dt_s = dt;
+      tc_input.enabled = enable_tc_ && pedal > 0.05;
 
-          double max_safe_v_wheel = vx_est * tc_slip_ratio_limit_;
-          if (traction_control_.config.algorithm != "legacy") {
-              const double lateral_offset = (i % 2 == 0) ? -0.621 : 0.621;
-              const double wheel_angle = i == 0 ? delta_l_rad : (i == 1 ? delta_r_rad : 0.0);
-              const double ground_speed = (vx_est + yaw_rate * lateral_offset) * std::cos(wheel_angle) + (i < 2 ? yaw_rate * 0.765 * std::sin(wheel_angle) : 0.0);
-              const double limited = traction_control_.limit(i, requested, max_wheel_torque, ground_speed, w_actual[i], ax, dt, enable_tc_ && pedal > 0.05);
-              tau_final[i] = requested <= 0.0 ? requested : limited;
-              tc_on = tc_on || tau_final[i] < requested;
-              
-          } else if (enable_tc_ && pedal > 0.05) {
-              double current_v_wheel = w_actual[i] * R_e;
-              double dynamic_max_torque = max_wheel_torque;
+      const putm::Wheels wheel_angles{delta_l_rad, delta_r_rad, 0.0, 0.0};
+      for (std::size_t i = 0; i < tc_input.requested_nm.size(); ++i) {
+        tc_input.requested_nm[i] = std::clamp(
+            (1.0 - blend_alpha) * manual_torque + blend_alpha * prev_tau_nmpc[i],
+            min_wheel_torque, max_wheel_torque);
 
-              if (current_v_wheel > max_safe_v_wheel) {
-                  double speed_excess = current_v_wheel - max_safe_v_wheel;
-                  dynamic_max_torque = std::max(
-                      0.0,
-                      max_wheel_torque - speed_excess * tc_torque_reduction_gain_
-                  );
-              }
-              tau_final[i] = std::min(requested, dynamic_max_torque);
-              tc_on = tc_on || tau_final[i] < requested;
-          } else {
-              tau_final[i] = requested;
-          }
+        const double lateral_offset = (i % 2 == 0) ? -0.621 : 0.621;
+        const double wheel_angle = wheel_angles[i];
+        tc_input.ground_speed_m_s[i] =
+            (vx_est + yaw_rate * lateral_offset) * std::cos(wheel_angle) +
+            (i < 2 ? yaw_rate * 0.765 * std::sin(wheel_angle) : 0.0);
       }
+
+      const auto tc_output = traction_control_->step(tc_input);
+      tau_final = tc_output.torque_nm;
+      tc_on = tc_output.active;
     }
   }
   
