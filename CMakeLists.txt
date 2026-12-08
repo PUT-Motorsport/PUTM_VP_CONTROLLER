@@ -16,6 +16,7 @@ find_package(vectornav_msgs REQUIRED)
 
 add_executable(controller 
     src/controller.cpp 
+    src/velocity_ekf.cpp
     src/putm_sim_gen/acados_solver_tv_nmpc2.c 
     src/putm_sim_gen/tv_nmpc2_model/tv_nmpc2_expl_ode_fun.c 
     src/putm_sim_gen/tv_nmpc2_model/tv_nmpc2_expl_vde_forw.c 
