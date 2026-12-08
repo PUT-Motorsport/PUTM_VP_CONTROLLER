@@ -340,7 +340,7 @@ void Controller::amk_actual_values4_callback(const AmkActualValues1 msg) { speed
 
 void Controller::xsens_acceleration_callback(const geometry_msgs::msg::Vector3Stamped::SharedPtr msg) {
   double ax_raw = msg->vector.y;
-  double ay_raw = -msg->vector.x;
+  double ay_raw = msg->vector.x;
 
   ax = b0*ax_raw + b1*ax_raw_prev1 + b2*ax_raw_prev2 - a1*ax_filt_prev1 - a2*ax_filt_prev2;
 
@@ -405,7 +405,7 @@ void Controller::control_loop() {
 
   double pedal = convert_pedal_position(frontbox_driver_input.pedal_position);
   int16_t value = static_cast<int16_t>(steering_wheel.measurement2);
-  double steering_angle_deg = ((double)value /135 * -50);
+  double steering_angle_deg = ((double)value /135 * -90);
 
   double w_fl = convert_wheel_speed(speed_fl);
   double w_fr = convert_wheel_speed(speed_fr);
