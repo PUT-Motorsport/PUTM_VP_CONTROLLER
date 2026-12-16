@@ -332,7 +332,7 @@ void Controller::amk_actual_values4_callback(const AmkActualValues1 msg) { speed
 // void Controller::xsens_rate_of_turn_callback(const XsensRateOfTurn msg) { (void)msg; /* yaw_rate = msg.gyr_z; */ }
 
 void Controller::xsens_acceleration_callback(const geometry_msgs::msg::Vector3Stamped::SharedPtr msg) {
-  double ax_raw = msg->vector.y;
+  double ax_raw = -msg->vector.y;
   double ay_raw = msg->vector.x;
 
   ax = b0*ax_raw + b1*ax_raw_prev1 + b2*ax_raw_prev2 - a1*ax_filt_prev1 - a2*ax_filt_prev2;
