@@ -397,7 +397,7 @@ void Controller::control_loop() {
   auto start_time = std::chrono::high_resolution_clock::now();
 
   double pedal = convert_pedal_position(frontbox_driver_input.pedal_position);
-  int16_t value = static_cast<int16_t>(steering_wheel.steering_wheel_position);
+  int16_t value = static_cast<int16_t>(steering_wheel.steering_wheel_position * -1);
   double steering_angle_deg = ((double)value /135 * -90);
 
   double w_fl = convert_wheel_speed(speed_fl);
