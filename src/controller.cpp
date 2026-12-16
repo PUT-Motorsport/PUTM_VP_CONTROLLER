@@ -70,7 +70,7 @@ class Controller : public rclcpp::Node {
   inline double convert_pedal_position(int16_t pedal_position);
   inline int32_t convert_torque(double torque);
   inline double convert_wheel_speed(double rpm);
-  inline void convert_steering_angle(double steering_wheel_deg, double &delta_l_rad, double &delta_r_rad);
+  inline void convert_steering_angle(double steering_raw, double &delta_l_rad, double &delta_r_rad);
   inline void calculate_load_transfer(double ax, double ay, double &fz_fl, double &fz_fr, double &fz_rl, double &fz_rr);
   inline double referenceYawRate(double vx, double delta_deg);
 
@@ -407,7 +407,7 @@ void Controller::control_loop() {
 
   double delta_l_rad = 0.0;
   double delta_r_rad = 0.0;
-  convert_steering_angle(steering_angle_deg, delta_l_rad, delta_r_rad);
+  convert_steering_angle(value, delta_l_rad, delta_r_rad);
   
   double vx_est = 1.0;
   double vy_est = 0.0;
@@ -663,24 +663,12 @@ inline double Controller::referenceYawRate(double vx, double delta_deg)
     return std::clamp(yaw_rate, -4.0, 4.0);
 }
 
-inline void Controller::convert_steering_angle(double steering_wheel_deg, double &delta_l_rad, double &delta_r_rad) {
-  
-  double S_abs = std::abs(steering_wheel_deg);
-  
-  double inner_wheel = 0.000410 * S_abs * S_abs + 0.2554 * S_abs;
-  double outer_wheel = -0.0000942 * S_abs * S_abs + 0.2543 * S_abs;
+inline void Controller::convert_steering_angle(double steering_raw, double &delta_l_rad, double &delta_r_rad) {
+  constexpr double WHEEL_DEG_PER_COUNT = 0.160;
 
-  if (steering_wheel_deg >= 0.0) {
-    delta_l_rad = inner_wheel;
-    delta_r_rad = outer_wheel;
-  } else {
-    delta_l_rad = -outer_wheel;
-    delta_r_rad = -inner_wheel;
-  }
-
-  // Konwersja na radiany
-  delta_l_rad *= (M_PI / 180.0);
-  delta_r_rad *= (M_PI / 180.0);
+  const double delta_rad = -WHEEL_DEG_PER_COUNT * steering_raw * (M_PI / 180.0);
+  delta_l_rad = delta_rad;
+  delta_r_rad = delta_rad;
 }
 
 inline void Controller::calculate_load_transfer(double ax_sensor, double ay_sensor, double &fz_fl, double &fz_fr, double &fz_rl, double &fz_rr) {
