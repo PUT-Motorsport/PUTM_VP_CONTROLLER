@@ -10,6 +10,9 @@ class VelocityEkf {
 
   void reset();
 
+  // vy przed tanh(vy/2) z wyjścia step(); odometria DV całkuje pozycję, więc potrzebuje pełnej wartości.
+  double vy_state() const { return x_(1); }
+
   void step(double ax, double ay, double r,
             double w_fl, double w_fr, double w_rl, double w_rr,
             double delta_l, double delta_r, double dt,
