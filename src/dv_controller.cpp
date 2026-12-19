@@ -40,7 +40,7 @@ class DvController : public rclcpp::Node {
     map_.load(ament_index_cpp::get_package_share_directory("putm_controller") + "/config/dv_steering_table.csv");
 
     setpoints_ = create_publisher<Setpoints>("putm_vcl/setpoints", 1);
-    odrive_ = create_publisher<OdriveCommand>("putm_vcl/odrive_out", 1);
+    odrive_ = create_publisher<OdriveCommand>("dv/odrive_out", 1);
     state_ = create_publisher<std_msgs::msg::String>("dv/state", 1);
     debug_ = create_publisher<Float64MultiArray>("dv/debug", 10);
     subs_.push_back(create_subscription<Float64MultiArray>(
@@ -72,7 +72,7 @@ class DvController : public rclcpp::Node {
       stw_ = sensor_sign_ * m.steering_wheel_position * (90.0 / 135.0) * M_PI / 180.0;
       stw_stamp_ = now();
     }));
-    subs_.push_back(create_subscription<OdriveFeedback>("putm_vcl/odrive_in", 1, [this](const OdriveFeedback &m) {
+    subs_.push_back(create_subscription<OdriveFeedback>("dv/odrive_in", 1, [this](const OdriveFeedback &m) {
       odrive_pos_ = m.pos_estimate;
       odrive_stamp_ = now();
     }));

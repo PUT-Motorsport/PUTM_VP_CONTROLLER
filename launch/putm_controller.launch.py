@@ -17,9 +17,12 @@ def generate_launch_description():
         )
 
     config = yaml.safe_load(config_file.read_text())
-    dv = config.get("/dv_controller", {}).get("ros__parameters", {}).get("enable_dv", False)
+    dv_config = config.get("/dv_controller", {}).get("ros__parameters", {})
+    dv = dv_config.get("enable_dv", False)
     # controller i dv_controller publikują te same setpointy: zawsze tylko jeden z nich
     executables = ["dv_odometry", "dv_trajectory", "dv_controller"] if dv else ["controller"]
+    if dv and dv_config.get("enable_steering", False):
+        executables.append("dv_odrive")  # ODrive po USB
 
     return LaunchDescription([
         Node(
