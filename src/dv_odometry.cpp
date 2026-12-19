@@ -1,9 +1,10 @@
-// Odometria na testy DV: vx, vy z istniejącego EKF (koła + IMU), kurs z żyroskopu, X, Y przez całkowanie.
+// Odometria na testy DV: vx, vy z istniejącego EKF (koła + IMU VectorNav), kurs z żyroskopu, X, Y przez całkowanie.
 // Wyjście: dv/odometry (pozycja od startu węzła; kontroler zeruje ją przy przejęciu) i dv/accel (filtrowane ax, ay).
 #include <cmath>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 
 #include "putm_controller/velocity_ekf.hpp"
 #include "putm_vcl_interfaces/msg/amk_actual_values1.hpp"
@@ -14,7 +15,7 @@ using putm_vcl_interfaces::msg::AmkActualValues1;
 using putm_vcl_interfaces::msg::SteeringWheel;
 using namespace std::chrono_literals;
 
-// Ten sam filtr Butterwortha co w controller.cpp (próbki IMU 100 Hz).
+// Ten sam filtr Butterwortha co w controller.cpp (dobrany dla 100 Hz; VectorNav w nagraniach ma 133 Hz).
 struct Butterworth {
   double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
   double step(double x) {
@@ -30,15 +31,14 @@ class DvOdometry : public rclcpp::Node {
     steer_sign_ = declare_parameter<double>("steer_sensor_sign", 1.0);
     odometry_ = create_publisher<nav_msgs::msg::Odometry>("dv/odometry", 1);
     accel_ = create_publisher<Vector3Stamped>("dv/accel", 1);
-    subs_.push_back(create_subscription<Vector3Stamped>("/imu/acceleration", 1, [this](const Vector3Stamped &m) {
-      ax_ = ax_filter_.step(-m.vector.y);  // osie czujnika jak w controller.cpp
-      ay_ = ay_filter_.step(m.vector.x);
-      acc_stamp_ = now();
-    }));
-    subs_.push_back(create_subscription<Vector3Stamped>("/imu/angular_velocity", 1, [this](const Vector3Stamped &m) {
-      r_raw_ = m.vector.z;
+    // Osie /vectornav/imu na bolidzie (vn_sensor_msgs, use_enu: true): x do tyłu, y w prawo, z w górę.
+    // Wyznaczone z nagrań testów względem prędkości kół; po przełożeniu czujnika albo zmianie use_enu sprawdzić.
+    subs_.push_back(create_subscription<sensor_msgs::msg::Imu>("vectornav/imu", 1, [this](const sensor_msgs::msg::Imu &m) {
+      ax_ = ax_filter_.step(-m.linear_acceleration.x);
+      ay_ = ay_filter_.step(-m.linear_acceleration.y);
+      r_raw_ = m.angular_velocity.z;
       r_ = r_filter_.step(r_raw_);
-      gyro_stamp_ = now();
+      imu_stamp_ = now();
     }));
     const char *names[4] = {"front/left", "front/right", "rear/left", "rear/right"};
     for (int i = 0; i < 4; ++i)
@@ -57,7 +57,7 @@ class DvOdometry : public rclcpp::Node {
   void step() {
     const auto t = now();
     auto fresh = [&t](const rclcpp::Time &stamp) { return stamp.nanoseconds() > 0 && (t - stamp).seconds() < 0.1; };
-    bool ok = fresh(acc_stamp_) && fresh(gyro_stamp_);
+    bool ok = fresh(imu_stamp_);
     for (const auto &stamp : wheel_stamp_) ok = ok && fresh(stamp);
     if (!ok) {
       last_.reset();
@@ -112,7 +112,7 @@ class DvOdometry : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr timer_;
   putm::VelocityEkf ekf_;
   Butterworth ax_filter_, ay_filter_, r_filter_;
-  rclcpp::Time acc_stamp_{0, 0, RCL_ROS_TIME}, gyro_stamp_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time imu_stamp_{0, 0, RCL_ROS_TIME};
   std::array<rclcpp::Time, 4> wheel_stamp_{rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Time(0, 0, RCL_ROS_TIME),
                                           rclcpp::Time(0, 0, RCL_ROS_TIME), rclcpp::Time(0, 0, RCL_ROS_TIME)};
   std::optional<rclcpp::Time> last_;
